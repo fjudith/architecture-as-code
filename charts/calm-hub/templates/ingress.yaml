@@ -1,0 +1,40 @@
+{{- if .Values.ingress.enabled }}
+{{- if not .Values.ingress.host }}
+{{- fail "ingress.host is required when ingress.enabled=true. It must match the host in baseUrl." }}
+{{- end }}
+{{- $annotations := .Values.ingress.annotations }}
+{{- if and (eq .Values.ingress.className "nginx") (include "calm-hub.hubTls" .) (not (hasKey $annotations "nginx.ingress.kubernetes.io/backend-protocol")) }}
+{{- $annotations = merge (dict "nginx.ingress.kubernetes.io/backend-protocol" "HTTPS") $annotations }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "calm-hub.fullname" . }}
+  labels:
+    {{- include "calm-hub.labels" . | nindent 4 }}
+  {{- with $annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tls.secretName }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host | quote }}
+      secretName: {{ .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.path }}
+            pathType: {{ .Values.ingress.pathType }}
+            backend:
+              service:
+                name: {{ include "calm-hub.fullname" . }}
+                port:
+                  name: http
+{{- end }}

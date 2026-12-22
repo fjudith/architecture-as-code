@@ -1,0 +1,41 @@
+{{- include "calm-hub.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "calm-hub.fullname" . }}
+  labels:
+    {{- include "calm-hub.labels" . | nindent 4 }}
+data:
+  application.properties: |
+    # Rendered by the calm-hub chart. Loaded through SMALLRYE_CONFIG_LOCATIONS.
+    # The ordinal makes these values win over the properties baked into the image.
+    config_ordinal=500
+    calm.hub.base-url={{ .Values.baseUrl }}
+    quarkus.mongodb.database={{ .Values.mongodb.database }}
+    quarkus.log.category."org.finos.calm".level={{ .Values.config.logLevel }}
+    calm.mcp.enabled={{ .Values.config.mcpEnabled }}
+    calm.audit.store.enabled={{ .Values.config.audit.store }}
+    calm.audit.log.enabled={{ .Values.config.audit.log }}
+    calm.audit.capture-source-ip={{ .Values.config.audit.captureSourceIp }}
+    {{- if .Values.config.blockMcpPath }}
+    quarkus.http.auth.permission.chart-mcp-block.paths=/mcp,/mcp/*
+    quarkus.http.auth.permission.chart-mcp-block.policy=deny
+    {{- end }}
+    {{- if eq .Values.auth.profile "secure" }}
+    quarkus.http.ssl.certificate.files=/tls/tls.crt
+    quarkus.http.ssl.certificate.key-files=/tls/tls.key
+    quarkus.oidc.auth-server-url={{ .Values.auth.oidc.authServerUrl }}
+    quarkus.oidc.client-id={{ .Values.auth.oidc.clientId }}
+    quarkus.oidc.token.audience={{ .Values.auth.oidc.audience }}
+    quarkus.oidc.token.principal-claim={{ .Values.auth.oidc.principalClaim }}
+    quarkus.oidc.tls.verification={{ .Values.auth.oidc.tlsVerification }}
+    {{- end }}
+    {{- if eq .Values.auth.profile "proxy-auth" }}
+    calm.security.proxy.username-header={{ .Values.auth.proxy.usernameHeader }}
+    {{- end }}
+    {{- if eq .Values.auth.profile "no-auth" }}
+    calm.auth.enabled=false
+    {{- end }}
+    {{- with .Values.config.extra }}
+    {{ . | nindent 4 }}
+    {{- end }}

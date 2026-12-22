@@ -1,0 +1,163 @@
+# Default values for the calm-hub chart.
+#
+# Hub is a single Quarkus service backed by MongoDB. This chart runs Hub only. MongoDB is external
+# and is not installed by this chart.
+
+image:
+  repository: finos/calm-hub
+  # Defaults to .Chart.AppVersion. Use "<version>-native" for the native image.
+  tag: ""
+  # Pin by digest. When set, the image is rendered as repository:tag@digest.
+  # Digest of the 0.9.0 multi-arch index, read from Docker Hub on 2026-12-22. The 0.9.0 tags were
+  # re-pushed on 2026-11-25, so a tag alone is not stable.
+  digest: "sha256:b484bdb71612fa1c68e2f71f8a9287b392730a46d7a8dd80a8877983ec33a7d6"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Hub runs as a single replica by default. Startup migrations are one-way (decorator split, schema
+# version 18) and use a migration lock. Running more than one replica on the first start after an
+# upgrade is not documented upstream.
+replicaCount: 1
+
+# Public URL of Hub, with no trailing slash. Hub verifies and rewrites $id values against it and it
+# is the issuer of tokens Hub signs for extensions. Required.
+# Example: https://calm-hub.example.com
+baseUrl: ""
+
+# Authentication profile. Hub rejects every request under the default profile.
+#   secure      OIDC/JWT validated against the IdP. Hub terminates TLS itself (tls.* below).
+#   proxy-auth  Hub trusts the Remote-User header. Only reachable through an authenticating proxy.
+#   no-auth     Open access. Local testing only. Requires auth.allowNoAuth=true.
+auth:
+  profile: secure
+  allowNoAuth: false
+  oidc:
+    # Issuer URL of the IdP, for example https://keycloak.example.com/realms/calm-hub-realm
+    authServerUrl: ""
+    clientId: calm-hub-producer-app
+    audience: calm-hub-producer-app
+    principalClaim: preferred_username
+    # required | certificate-validation | none. Never use "none" outside a throwaway cluster.
+    tlsVerification: required
+  # Header carrying the username, for the proxy-auth profile.
+  proxy:
+    usernameHeader: Remote-User
+
+# TLS served by Hub itself. Used by the secure profile, which sets quarkus.http.ssl-port=8443 and
+# disables plain HTTP. The Secret must be of type kubernetes.io/tls (for example from cert-manager).
+tls:
+  # Name of an existing kubernetes.io/tls Secret. Required when auth.profile=secure.
+  secretName: ""
+
+mongodb:
+  # Name of an existing Secret holding the MongoDB connection string. Required.
+  existingSecret: ""
+  secretKey: connection-string
+  database: calmSchemas
+
+# Hub runtime settings, written to config/application.properties in a ConfigMap.
+config:
+  # Shipped default is DEBUG, which can log sensitive data.
+  logLevel: INFO
+  # Experimental MCP endpoint. When false, tool calls return a disabled error.
+  mcpEnabled: false
+  # Deny /mcp at the Hub HTTP layer. Defence in depth for the ingress. Test it on your version.
+  blockMcpPath: true
+  audit:
+    store: true
+    log: true
+    captureSourceIp: false
+  # Extra lines appended to application.properties.
+  extra: ""
+
+# Extra environment variables (list of EnvVar). Use for OTel, for example CALM_OTEL_DISABLED.
+extraEnv: []
+extraEnvFrom: []
+
+service:
+  type: ClusterIP
+  # Hub listens on 8080 (plain) or 8443 (secure profile). The Service port is chosen from the profile.
+  port: null
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  path: /
+  pathType: Prefix
+  tls:
+    # Name of the Secret the ingress controller serves for host.
+    secretName: ""
+
+# Probes. Hub has no /q/health endpoint (no smallrye-health dependency). Upstream smoke tests poll
+# /q/swagger-ui, so the HTTP probes use it. Swagger UI is always included (quarkus.swagger-ui.always-include).
+probes:
+  path: /q/swagger-ui
+  startup:
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    failureThreshold: 36
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 768Mi
+
+podAnnotations: {}
+podLabels: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  # The upstream JVM image runs as user 185.
+  runAsUser: 185
+  runAsGroup: 185
+  fsGroup: 185
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+# Writable scratch space for /tmp (JVM, and GitHub-mode clones).
+tmpVolume:
+  sizeLimit: 512Mi
+
+networkPolicy:
+  enabled: false
+  # Pods allowed to reach Hub. Empty allows any pod in the namespace.
+  ingressFrom: []
+  # Egress is left open when empty. Set to restrict (MongoDB, IdP, DNS).
+  egress: []
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
