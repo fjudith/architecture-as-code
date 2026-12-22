@@ -1,0 +1,26 @@
+{{- if and .Values.gateway.enabled .Values.gateway.backendTLS.enabled }}
+{{- $b := .Values.gateway.backendTLS }}
+apiVersion: {{ $b.apiVersion }}
+kind: BackendTLSPolicy
+metadata:
+  name: {{ include "calm-hub.fullname" . }}
+  labels:
+    {{- include "calm-hub.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: {{ include "calm-hub.fullname" . }}
+  validation:
+    hostname: {{ $b.hostname | quote }}
+    {{- if $b.wellKnownCACertificates }}
+    wellKnownCACertificates: {{ $b.wellKnownCACertificates }}
+    {{- else }}
+    caCertificateRefs:
+      {{- range $b.caCertificateRefs }}
+      - group: ""
+        kind: ConfigMap
+        name: {{ . }}
+      {{- end }}
+    {{- end }}
+{{- end }}

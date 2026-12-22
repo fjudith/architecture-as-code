@@ -30,6 +30,10 @@ data:
     quarkus.oidc.token.principal-claim={{ .Values.auth.oidc.principalClaim }}
     quarkus.oidc.tls.verification={{ .Values.auth.oidc.tlsVerification }}
     {{- end }}
+    {{- if include "calm-hub.documentdb.ca" . }}
+    quarkus.tls.documentdb.trust-store.pem.certs=/documentdb-ca/ca.crt
+    quarkus.mongodb.tls-configuration-name=documentdb
+    {{- end }}
     {{- if eq .Values.auth.profile "proxy-auth" }}
     calm.security.proxy.username-header={{ .Values.auth.proxy.usernameHeader }}
     {{- end }}

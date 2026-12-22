@@ -11,8 +11,18 @@ Check the rollout:
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "calm-hub.fullname" . }} 8080:{{ default (include "calm-hub.containerPort" . | int) .Values.service.port }}
   Open {{ if eq .Values.auth.profile "secure" }}https{{ else }}http{{ end }}://localhost:8080/q/swagger-ui
 
+Database: {{ .Values.mongodb.mode }}{{ if ne .Values.mongodb.mode "external" }} ({{ include "calm-hub.documentdb.host" . }}:{{ .Values.mongodb.documentdb.port }}){{ end }}
+{{- if eq .Values.mongodb.documentdb.tls.mode "insecure" }}
+{{- if ne .Values.mongodb.mode "external" }}
+WARNING: Hub does not verify the DocumentDB gateway certificate (tls.mode=insecure).
+{{- end }}
+{{- end }}
+{{- if .Values.gateway.enabled }}
+Gateway API: HTTPRoute {{ include "calm-hub.fullname" . }}. Blocked paths answer HTTP 500: {{ join ", " .Values.gateway.blockedPaths }}
+{{- end }}
+
 Before first use:
-  - The MongoDB database must hold the Hub meta-schemas. This chart does not seed it.
+  - The database must hold the Hub meta-schemas. This chart does not seed it.
     See calm-hub/mongo/init-mongo.js and charts/calm-hub/README.md.
   - Take a MongoDB snapshot before every upgrade. Schema migrations have no rollback.
 {{- if eq .Values.auth.profile "no-auth" }}

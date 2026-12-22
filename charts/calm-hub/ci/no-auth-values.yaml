@@ -1,6 +1,7 @@
 baseUrl: http://localhost:8080
 mongodb:
-  existingSecret: calm-hub-mongodb
+  external:
+    existingSecret: calm-hub-mongodb
 auth:
   profile: no-auth
   allowNoAuth: true

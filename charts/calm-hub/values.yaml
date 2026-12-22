@@ -53,10 +53,83 @@ tls:
   secretName: ""
 
 mongodb:
-  # Name of an existing Secret holding the MongoDB connection string. Required.
-  existingSecret: ""
-  secretKey: connection-string
+  # Where Hub stores its data.
+  #   external               Your own MongoDB (5.0 or later). Connection string from a Secret.
+  #   documentdb-standalone  One DocumentDB (Linux Foundation, MongoDB-compatible, on PostgreSQL) pod
+  #                          run by this chart from the documentdb-local image. For dev and test.
+  #   documentdb-operator    A DocumentDB custom resource reconciled by the DocumentDB Kubernetes
+  #                          Operator (CloudNativePG based). 1 instance, or 2 to 3 for a cluster.
+  #                          The operator and cert-manager must already be installed.
+  # Hub with DocumentDB is NOT verified upstream. Run Hub's own integration checks first.
+  mode: external
   database: calmSchemas
+
+  external:
+    # Name of an existing Secret holding the MongoDB connection string. Required in external mode.
+    existingSecret: ""
+    secretKey: connection-string
+
+  documentdb:
+    # Existing Secret with the keys "username" and "password". Required in both DocumentDB modes.
+    # The password is placed in a connection string, so use only URL-safe characters.
+    credentialsSecret: ""
+    # Override the gateway host. Default is the in-cluster Service of the mode below.
+    host: ""
+    port: 10260
+    # How Hub verifies the DocumentDB gateway certificate.
+    #   insecure  Accept any certificate (tlsAllowInvalidCertificates). Needs tls.allowInsecure=true.
+    #   ca        Verify against ca.crt from tls.caSecret. Only in documentdb-operator mode.
+    tls:
+      mode: insecure
+      allowInsecure: false
+      caSecret: ""
+
+    standalone:
+      # documentdb-local image: PostgreSQL, the DocumentDB extension and the gateway in one container.
+      image:
+        repository: ghcr.io/documentdb/documentdb/documentdb-local
+        tag: pg17-0.114.0
+        # Digest of the pg17-0.114.0 multi-arch index, read from ghcr.io on 2026-12-22.
+        digest: "sha256:8c8a716e27f398b03c397424c4ddd901bddbc22b9f910b17096b0b246c7c9011"
+        pullPolicy: IfNotPresent
+      persistence:
+        size: 10Gi
+        storageClass: ""
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          memory: 1Gi
+      # The image's own user and file ownership are not documented. Set these only if the volume
+      # needs a group for write access.
+      podSecurityContext: {}
+      securityContext: {}
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
+
+    operator:
+      # Name of the DocumentDB resource. Default: <release fullname>-db. Keep it at 44 characters or
+      # fewer, otherwise the operator shortens the Service name.
+      name: ""
+      # 1 is a single instance. 2 or 3 runs a primary with replicas (high availability).
+      instancesPerNode: 1
+      storage:
+        pvcSize: 10Gi
+        storageClass: ""
+        persistentVolumeReclaimPolicy: Retain
+      # Engine and gateway version. Empty uses the operator default.
+      documentDBVersion: ""
+      # Cloud-specific Service annotations: aks, eks, gke or empty.
+      environment: ""
+      # spec.tls.gateway. SelfSigned, Provided or CertManager. See the operator TLS documentation.
+      tlsGateway:
+        mode: SelfSigned
+      # Keep the DocumentDB resource (and with it the data) when this release is uninstalled.
+      keepOnUninstall: true
+      # Merged into spec. Use it for fields this chart does not model (resource, monitoring, backup).
+      extraSpec: {}
 
 # Hub runtime settings, written to config/application.properties in a ConfigMap.
 config:
@@ -93,6 +166,38 @@ ingress:
   tls:
     # Name of the Secret the ingress controller serves for host.
     secretName: ""
+
+# Gateway API. Renders an HTTPRoute that attaches to a Gateway you own. The chart does not create the
+# Gateway or its listeners. Can be used instead of, or next to, the Ingress.
+gateway:
+  enabled: false
+  # Required. Same shape as HTTPRoute spec.parentRefs.
+  # parentRefs:
+  #   - name: shared-gateway
+  #     namespace: gateway-system
+  #     sectionName: https
+  parentRefs: []
+  # Defaults to [ingress.host] when empty.
+  hostnames: []
+  path: /
+  # Paths with a rule that has no backend. The Gateway API answers those with HTTP 500, so the
+  # request never reaches Hub. Set [] to disable.
+  blockedPaths:
+    - /mcp
+  annotations: {}
+  # Hub terminates TLS itself under the secure profile and rejects plain HTTP, so the Gateway must
+  # speak HTTPS to the backend. BackendTLSPolicy does that on Gateways that implement it.
+  backendTLS:
+    enabled: false
+    apiVersion: gateway.networking.k8s.io/v1
+    # Must match a name in the Hub certificate (tls.secretName).
+    hostname: ""
+    # ConfigMap names holding ca.crt, for a private CA.
+    caCertificateRefs: []
+    # Use "System" instead of caCertificateRefs for a publicly trusted certificate.
+    wellKnownCACertificates: ""
+    # Set when your Gateway implementation configures backend TLS by another resource.
+    managedExternally: false
 
 # Probes. Hub has no /q/health endpoint (no smallrye-health dependency). Upstream smoke tests poll
 # /q/swagger-ui, so the HTTP probes use it. Swagger UI is always included (quarkus.swagger-ui.always-include).

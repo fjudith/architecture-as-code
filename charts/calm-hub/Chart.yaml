@@ -2,7 +2,7 @@ apiVersion: v2
 name: calm-hub
 description: CALM Hub, the registry and API for CALM architecture models (FINOS Architecture as Code).
 type: application
-version: 0.1.0
+version: 0.2.0
 # Tested-against Hub release. Hub is pre-1.0 and its API and migrations change between minors,
 # so keep the chart tied to this version range.
 appVersion: "0.9.0"

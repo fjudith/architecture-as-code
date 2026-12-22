@@ -9,6 +9,7 @@ spec:
   podSelector:
     matchLabels:
       {{- include "calm-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: hub
   policyTypes:
     - Ingress
     {{- if .Values.networkPolicy.egress }}

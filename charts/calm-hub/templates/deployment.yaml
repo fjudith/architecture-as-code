@@ -12,6 +12,7 @@ spec:
   selector:
     matchLabels:
       {{- include "calm-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: hub
   template:
     metadata:
       annotations:
@@ -21,6 +22,7 @@ spec:
         {{- end }}
       labels:
         {{- include "calm-hub.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: hub
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -50,11 +52,27 @@ spec:
               value: /etc/calm-hub/application.properties
             - name: QUARKUS_HTTP_HOST
               value: "0.0.0.0"
+            {{- if eq .Values.mongodb.mode "external" }}
             - name: QUARKUS_MONGODB_CONNECTION_STRING
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.mongodb.existingSecret }}
-                  key: {{ .Values.mongodb.secretKey }}
+                  name: {{ .Values.mongodb.external.existingSecret }}
+                  key: {{ .Values.mongodb.external.secretKey }}
+            {{- else }}
+            # Order matters: Kubernetes expands $(VAR) only from entries defined above it.
+            - name: DOCDB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mongodb.documentdb.credentialsSecret }}
+                  key: username
+            - name: DOCDB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mongodb.documentdb.credentialsSecret }}
+                  key: password
+            - name: QUARKUS_MONGODB_CONNECTION_STRING
+              value: {{ include "calm-hub.documentdb.connectionString" . | quote }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -93,6 +111,11 @@ spec:
               mountPath: /tls
               readOnly: true
             {{- end }}
+            {{- if include "calm-hub.documentdb.ca" . }}
+            - name: documentdb-ca
+              mountPath: /documentdb-ca
+              readOnly: true
+            {{- end }}
       volumes:
         - name: config
           configMap:
@@ -104,6 +127,14 @@ spec:
         - name: tls
           secret:
             secretName: {{ .Values.tls.secretName }}
+        {{- end }}
+        {{- if include "calm-hub.documentdb.ca" . }}
+        - name: documentdb-ca
+          secret:
+            secretName: {{ .Values.mongodb.documentdb.tls.caSecret }}
+            items:
+              - key: ca.crt
+                path: ca.crt
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

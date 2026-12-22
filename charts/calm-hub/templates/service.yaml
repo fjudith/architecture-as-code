@@ -15,5 +15,7 @@ spec:
       port: {{ default (include "calm-hub.containerPort" . | int) .Values.service.port }}
       targetPort: http
       protocol: TCP
+      appProtocol: {{ if eq .Values.auth.profile "secure" }}https{{ else }}http{{ end }}
   selector:
     {{- include "calm-hub.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
