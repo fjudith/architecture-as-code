@@ -8,9 +8,9 @@ image:
   # Defaults to .Chart.AppVersion. Use "<version>-native" for the native image.
   tag: ""
   # Pin by digest. When set, the image is rendered as repository:tag@digest.
-  # Digest of the 0.9.0 multi-arch index, read from Docker Hub on 2026-12-22. The 0.9.0 tags were
+  # Digest of the 0.11.0 multi-arch index, read from Docker Hub on 2026-12-22. The 0.9.0 tags were
   # re-pushed on 2026-11-25, so a tag alone is not stable.
-  digest: "sha256:b484bdb71612fa1c68e2f71f8a9287b392730a46d7a8dd80a8877983ec33a7d6"
+  digest: "sha256:c060daadbecdf0800ae5659a88e83c4a5fe4e6ac293b73e33a182568b91df648"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -166,6 +166,61 @@ ingress:
   tls:
     # Name of the Secret the ingress controller serves for host.
     secretName: ""
+
+# Hub extensions: services that run next to Hub as native sidecars (init containers with
+# restartPolicy: Always, Kubernetes 1.29 or later). Hub reads the extension folder only at start-up,
+# and the sidecars copy their manifest into it, so Kubernetes starts them first.
+#   c4          The C4 lens of the Diagram tab.
+#   eaLayers    The Layers lens (business, application, technology) of the Diagram tab.
+# Hub signs a short-lived identity assertion for each call. The sidecars check it against Hub's JWKS.
+extensions:
+  enabled: false
+  identity:
+    # Existing Secret holding the EC P-256 key pair Hub signs assertions with. Required.
+    #   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out hub-private.pem
+    #   openssl pkey -in hub-private.pem -pubout -out hub-public.pem
+    #   kubectl create secret generic calm-hub-identity --from-file=hub-private.pem --from-file=hub-public.pem
+    existingSecret: ""
+    privateKey: hub-private.pem
+    publicKey: hub-public.pem
+    # More public keys in the same Secret, kept in the JWKS while a key rotates.
+    extraPublicKeys: []
+  # Where the sidecars fetch Hub's JWKS (/api/calm/auth/jwks). Empty uses http://127.0.0.1:8080 for
+  # plain profiles and baseUrl for the secure profile, where Hub's certificate does not name 127.0.0.1.
+  hubUrl: ""
+  # No image is tagged with a version yet: upstream publishes only "main" and "sha-<commit>".
+  # The defaults are the main build of 2026-12-21, which is newer than Hub 0.11.0. Pin a pair
+  # that was built from the same commit when you can.
+  c4:
+    enabled: true
+    port: 8093
+    image:
+      repository: finos/calm-hub-c4
+      tag: sha-96ca47e
+      digest: "sha256:c5d667ee568b59d8d02a84928d5abedce7eb61da78746ce1ae5f139a091db5d5"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        memory: 256Mi
+    extraEnv: []
+  eaLayers:
+    enabled: true
+    port: 8094
+    image:
+      repository: finos/calm-hub-ea-layers
+      tag: sha-96ca47e
+      digest: "sha256:ab7784b700b7df248aa9b1b77ce84831c96ba4529aa59f0a925a69b0cebaf5d8"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        memory: 256Mi
+    extraEnv: []
 
 # Gateway API. Renders an HTTPRoute that attaches to a Gateway you own. The chart does not create the
 # Gateway or its listeners. Can be used instead of, or next to, the Ingress.

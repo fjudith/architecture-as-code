@@ -21,6 +21,11 @@ WARNING: Hub does not verify the DocumentDB gateway certificate (tls.mode=insecu
 Gateway API: HTTPRoute {{ include "calm-hub.fullname" . }}. Blocked paths answer HTTP 500: {{ join ", " .Values.gateway.blockedPaths }}
 {{- end }}
 
+{{- if .Values.extensions.enabled }}
+Extensions: {{ if .Values.extensions.c4.enabled }}c4 {{ end }}{{ if .Values.extensions.eaLayers.enabled }}ea-layers {{ end }}(native sidecars, loopback only)
+  Check: kubectl -n {{ .Release.Namespace }} get pod -l app.kubernetes.io/instance={{ .Release.Name }} -o jsonpath='{.items[*].status.initContainerStatuses[*].ready}'
+{{- end }}
+
 Before first use:
   - The database must hold the Hub meta-schemas. This chart does not seed it.
     See calm-hub/mongo/init-mongo.js and charts/calm-hub/README.md.

@@ -34,6 +34,25 @@ data:
     quarkus.tls.documentdb.trust-store.pem.certs=/documentdb-ca/ca.crt
     quarkus.mongodb.tls-configuration-name=documentdb
     {{- end }}
+    {{- if .Values.extensions.enabled }}
+    {{- $id := .Values.extensions.identity }}
+    calm.extensions.dir=/extensions
+    calm.extensions.identity.private-key-location=/keys/{{ $id.privateKey }}
+    {{- $pub := list (printf "/keys/%s" $id.publicKey) }}
+    {{- range $id.extraPublicKeys }}
+    {{- $pub = append $pub (printf "/keys/%s" .) }}
+    {{- end }}
+    calm.extensions.identity.public-key-locations={{ join "," $pub }}
+    {{- if .Values.extensions.c4.enabled }}
+    calm.extensions.c4.backend-url=http://127.0.0.1:{{ .Values.extensions.c4.port }}
+    {{- end }}
+    {{- if .Values.extensions.eaLayers.enabled }}
+    calm.extensions.ea-layers.backend-url=http://127.0.0.1:{{ .Values.extensions.eaLayers.port }}
+    {{- end }}
+    {{- if eq .Values.auth.profile "no-auth" }}
+    calm.extensions.allow-without-auth=true
+    {{- end }}
+    {{- end }}
     {{- if eq .Values.auth.profile "proxy-auth" }}
     calm.security.proxy.username-header={{ .Values.auth.proxy.usernameHeader }}
     {{- end }}

@@ -68,6 +68,73 @@ True when Hub verifies the DocumentDB gateway against a CA from a Secret.
 {{- if and (ne .Values.mongodb.mode "external") (eq .Values.mongodb.documentdb.tls.mode "ca") }}true{{ end -}}
 {{- end }}
 
+{{/*
+Extension sidecars. Both are rendered from one template, so each is a dict with the values block, the
+extension id and the environment variable that names its export folder.
+*/}}
+{{- define "calm-hub.extensions.hubUrl" -}}
+{{- if .Values.extensions.hubUrl -}}
+{{- .Values.extensions.hubUrl -}}
+{{- else if eq .Values.auth.profile "secure" -}}
+{{- .Values.baseUrl -}}
+{{- else -}}
+http://127.0.0.1:8080
+{{- end -}}
+{{- end }}
+
+{{- define "calm-hub.extensions.sidecar" -}}
+{{- $root := .root -}}
+{{- $e := .ext -}}
+- name: {{ .id }}
+  image: {{ include "calm-hub.extensions.image" $e.image | quote }}
+  imagePullPolicy: {{ $e.image.pullPolicy }}
+  # Native sidecar: starts before Hub, keeps running with the pod.
+  restartPolicy: Always
+  securityContext:
+    {{- toYaml $root.Values.securityContext | nindent 4 }}
+  env:
+    # Loopback only. Hub calls the sidecar on 127.0.0.1, so no other pod can reach it.
+    - name: HOST
+      value: "127.0.0.1"
+    - name: PORT
+      value: {{ $e.port | quote }}
+    - name: CALM_HUB_URL
+      value: {{ include "calm-hub.extensions.hubUrl" $root | quote }}
+    # The calm.hub.base-url of Hub, which Hub signs as the issuer.
+    - name: CALM_HUB_ISSUER
+      value: {{ $root.Values.baseUrl | quote }}
+    - name: {{ .exportVar }}
+      value: /extensions
+    {{- with $e.extraEnv }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  # kubelet probes reach the pod IP, not loopback, so the probe runs inside the container.
+  startupProbe:
+    exec:
+      command:
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + process.env.PORT + '/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+    periodSeconds: 2
+    timeoutSeconds: 3
+    failureThreshold: 30
+  resources:
+    {{- toYaml $e.resources | nindent 4 }}
+  volumeMounts:
+    - name: extensions
+      mountPath: /extensions
+    - name: tmp
+      mountPath: /tmp
+{{- end }}
+
+{{- define "calm-hub.extensions.image" -}}
+{{- if .digest -}}
+{{- printf "%s:%s@%s" .repository .tag .digest -}}
+{{- else -}}
+{{- printf "%s:%s" .repository .tag -}}
+{{- end -}}
+{{- end }}
+
 {{- define "calm-hub.containerPort" -}}
 {{- if eq .Values.auth.profile "secure" }}8443{{ else }}8080{{ end -}}
 {{- end }}
@@ -158,6 +225,17 @@ Validate required values and consistency. Fails the render with a clear message.
 {{- if gt (len (include "calm-hub.documentdb.operatorName" .)) 44 }}
 {{- fail "mongodb.documentdb.operator.name must be 44 characters or fewer, otherwise the operator shortens the Service name" }}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.extensions.enabled }}
+{{- if not .Values.extensions.identity.existingSecret }}
+{{- fail "extensions.identity.existingSecret is required when extensions.enabled=true: a Secret with the EC key pair Hub signs identity assertions with (see values.yaml)" }}
+{{- end }}
+{{- if not (or .Values.extensions.c4.enabled .Values.extensions.eaLayers.enabled) }}
+{{- fail "extensions.enabled=true needs at least one of extensions.c4.enabled, extensions.eaLayers.enabled" }}
+{{- end }}
+{{- if semverCompare "<1.29.0-0" .Capabilities.KubeVersion.Version }}
+{{- fail (printf "extensions run as native sidecars, which need Kubernetes 1.29 or later (found %s)" .Capabilities.KubeVersion.Version) }}
 {{- end }}
 {{- end }}
 {{- if and .Values.gateway.enabled (not .Values.gateway.parentRefs) }}
