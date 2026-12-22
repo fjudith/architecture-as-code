@@ -1,0 +1,15 @@
+baseUrl: https://calm-hub.example.com
+mongodb:
+  external:
+    existingSecret: calm-hub-mongodb
+auth:
+  profile: proxy-auth
+ingress:
+  enabled: true
+  host: calm-hub.example.com
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: auth-proxy

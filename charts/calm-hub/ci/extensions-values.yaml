@@ -1,0 +1,15 @@
+baseUrl: https://calm-hub.example.com
+mongodb:
+  external:
+    existingSecret: calm-hub-mongodb
+auth:
+  profile: secure
+  oidc:
+    authServerUrl: https://keycloak.example.com/realms/calm-hub-realm
+tls:
+  secretName: calm-hub-tls
+extensions:
+  enabled: true
+  identity:
+    existingSecret: calm-hub-identity
+    extraPublicKeys: [hub-public-old.pem]

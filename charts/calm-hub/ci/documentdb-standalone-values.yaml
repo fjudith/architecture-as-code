@@ -1,0 +1,12 @@
+baseUrl: https://calm-hub.example.com
+auth:
+  profile: proxy-auth
+mongodb:
+  mode: documentdb-standalone
+  documentdb:
+    credentialsSecret: documentdb-credentials
+    tls:
+      mode: insecure
+      allowInsecure: true
+networkPolicy:
+  enabled: true

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: calm-hub
+description: CALM Hub, the registry and API for CALM architecture models (FINOS Architecture as Code).
+type: application
+version: 0.3.0
+# Tested-against Hub release. Hub is pre-1.0 and its API and migrations change between minors,
+# so keep the chart tied to this version range.
+appVersion: "0.11.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/finos/architecture-as-code/tree/main/calm-hub
+sources:
+  - https://github.com/finos/architecture-as-code
+keywords:
+  - calm
+  - finos
+  - architecture-as-code
+  - calm-hub

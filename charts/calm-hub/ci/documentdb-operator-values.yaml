@@ -1,0 +1,36 @@
+# Clustered DocumentDB (1 primary, 2 replicas) through the DocumentDB Kubernetes Operator,
+# verified TLS, Hub exposed through the Gateway API.
+baseUrl: https://calm-hub.example.com
+auth:
+  profile: secure
+  oidc:
+    authServerUrl: https://keycloak.example.com/realms/calm-hub-realm
+tls:
+  secretName: calm-hub-tls
+mongodb:
+  mode: documentdb-operator
+  documentdb:
+    credentialsSecret: documentdb-credentials
+    tls:
+      mode: ca
+      caSecret: documentdb-gateway-ca
+    operator:
+      instancesPerNode: 3
+      environment: eks
+      tlsGateway:
+        mode: CertManager
+        certManager:
+          issuerRef:
+            name: internal-ca
+            kind: ClusterIssuer
+gateway:
+  enabled: true
+  hostnames: [calm-hub.example.com]
+  parentRefs:
+    - name: shared-gateway
+      namespace: gateway-system
+      sectionName: https
+  backendTLS:
+    enabled: true
+    hostname: calm-hub.example.com
+    caCertificateRefs: [calm-hub-ca]

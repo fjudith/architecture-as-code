@@ -1,0 +1,20 @@
+baseUrl: https://calm-hub.example.com
+mongodb:
+  external:
+    existingSecret: calm-hub-mongodb
+auth:
+  profile: secure
+  oidc:
+    authServerUrl: https://keycloak.example.com/realms/calm-hub-realm
+tls:
+  secretName: calm-hub-tls
+ingress:
+  enabled: true
+  className: nginx
+  host: calm-hub.example.com
+  tls:
+    secretName: calm-hub-ingress-tls
+networkPolicy:
+  enabled: true
+podDisruptionBudget:
+  enabled: true

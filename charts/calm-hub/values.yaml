@@ -1,0 +1,323 @@
+# Default values for the calm-hub chart.
+#
+# Hub is a single Quarkus service backed by MongoDB. This chart runs Hub only. MongoDB is external
+# and is not installed by this chart.
+
+image:
+  repository: finos/calm-hub
+  # Defaults to .Chart.AppVersion. Use "<version>-native" for the native image.
+  tag: ""
+  # Pin by digest. When set, the image is rendered as repository:tag@digest.
+  # Digest of the 0.11.0 multi-arch index, read from Docker Hub on 2026-12-22. The 0.9.0 tags were
+  # re-pushed on 2026-11-25, so a tag alone is not stable.
+  digest: "sha256:c060daadbecdf0800ae5659a88e83c4a5fe4e6ac293b73e33a182568b91df648"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Hub runs as a single replica by default. Startup migrations are one-way (decorator split, schema
+# version 18) and use a migration lock. Running more than one replica on the first start after an
+# upgrade is not documented upstream.
+replicaCount: 1
+
+# Public URL of Hub, with no trailing slash. Hub verifies and rewrites $id values against it and it
+# is the issuer of tokens Hub signs for extensions. Required.
+# Example: https://calm-hub.example.com
+baseUrl: ""
+
+# Authentication profile. Hub rejects every request under the default profile.
+#   secure      OIDC/JWT validated against the IdP. Hub terminates TLS itself (tls.* below).
+#   proxy-auth  Hub trusts the Remote-User header. Only reachable through an authenticating proxy.
+#   no-auth     Open access. Local testing only. Requires auth.allowNoAuth=true.
+auth:
+  profile: secure
+  allowNoAuth: false
+  oidc:
+    # Issuer URL of the IdP, for example https://keycloak.example.com/realms/calm-hub-realm
+    authServerUrl: ""
+    clientId: calm-hub-producer-app
+    audience: calm-hub-producer-app
+    principalClaim: preferred_username
+    # required | certificate-validation | none. Never use "none" outside a throwaway cluster.
+    tlsVerification: required
+  # Header carrying the username, for the proxy-auth profile.
+  proxy:
+    usernameHeader: Remote-User
+
+# TLS served by Hub itself. Used by the secure profile, which sets quarkus.http.ssl-port=8443 and
+# disables plain HTTP. The Secret must be of type kubernetes.io/tls (for example from cert-manager).
+tls:
+  # Name of an existing kubernetes.io/tls Secret. Required when auth.profile=secure.
+  secretName: ""
+
+mongodb:
+  # Where Hub stores its data.
+  #   external               Your own MongoDB (5.0 or later). Connection string from a Secret.
+  #   documentdb-standalone  One DocumentDB (Linux Foundation, MongoDB-compatible, on PostgreSQL) pod
+  #                          run by this chart from the documentdb-local image. For dev and test.
+  #   documentdb-operator    A DocumentDB custom resource reconciled by the DocumentDB Kubernetes
+  #                          Operator (CloudNativePG based). 1 instance, or 2 to 3 for a cluster.
+  #                          The operator and cert-manager must already be installed.
+  # Hub with DocumentDB is NOT verified upstream. Run Hub's own integration checks first.
+  mode: external
+  database: calmSchemas
+
+  external:
+    # Name of an existing Secret holding the MongoDB connection string. Required in external mode.
+    existingSecret: ""
+    secretKey: connection-string
+
+  documentdb:
+    # Existing Secret with the keys "username" and "password". Required in both DocumentDB modes.
+    # The password is placed in a connection string, so use only URL-safe characters.
+    credentialsSecret: ""
+    # Override the gateway host. Default is the in-cluster Service of the mode below.
+    host: ""
+    port: 10260
+    # How Hub verifies the DocumentDB gateway certificate.
+    #   insecure  Accept any certificate (tlsAllowInvalidCertificates). Needs tls.allowInsecure=true.
+    #   ca        Verify against ca.crt from tls.caSecret. Only in documentdb-operator mode.
+    tls:
+      mode: insecure
+      allowInsecure: false
+      caSecret: ""
+
+    standalone:
+      # documentdb-local image: PostgreSQL, the DocumentDB extension and the gateway in one container.
+      image:
+        repository: ghcr.io/documentdb/documentdb/documentdb-local
+        tag: pg17-0.114.0
+        # Digest of the pg17-0.114.0 multi-arch index, read from ghcr.io on 2026-12-22.
+        digest: "sha256:8c8a716e27f398b03c397424c4ddd901bddbc22b9f910b17096b0b246c7c9011"
+        pullPolicy: IfNotPresent
+      persistence:
+        size: 10Gi
+        storageClass: ""
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          memory: 1Gi
+      # The image's own user and file ownership are not documented. Set these only if the volume
+      # needs a group for write access.
+      podSecurityContext: {}
+      securityContext: {}
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
+
+    operator:
+      # Name of the DocumentDB resource. Default: <release fullname>-db. Keep it at 44 characters or
+      # fewer, otherwise the operator shortens the Service name.
+      name: ""
+      # 1 is a single instance. 2 or 3 runs a primary with replicas (high availability).
+      instancesPerNode: 1
+      storage:
+        pvcSize: 10Gi
+        storageClass: ""
+        persistentVolumeReclaimPolicy: Retain
+      # Engine and gateway version. Empty uses the operator default.
+      documentDBVersion: ""
+      # Cloud-specific Service annotations: aks, eks, gke or empty.
+      environment: ""
+      # spec.tls.gateway. SelfSigned, Provided or CertManager. See the operator TLS documentation.
+      tlsGateway:
+        mode: SelfSigned
+      # Keep the DocumentDB resource (and with it the data) when this release is uninstalled.
+      keepOnUninstall: true
+      # Merged into spec. Use it for fields this chart does not model (resource, monitoring, backup).
+      extraSpec: {}
+
+# Hub runtime settings, written to config/application.properties in a ConfigMap.
+config:
+  # Shipped default is DEBUG, which can log sensitive data.
+  logLevel: INFO
+  # Experimental MCP endpoint. When false, tool calls return a disabled error.
+  mcpEnabled: false
+  # Deny /mcp at the Hub HTTP layer. Defence in depth for the ingress. Test it on your version.
+  blockMcpPath: true
+  audit:
+    store: true
+    log: true
+    captureSourceIp: false
+  # Extra lines appended to application.properties.
+  extra: ""
+
+# Extra environment variables (list of EnvVar). Use for OTel, for example CALM_OTEL_DISABLED.
+extraEnv: []
+extraEnvFrom: []
+
+service:
+  type: ClusterIP
+  # Hub listens on 8080 (plain) or 8443 (secure profile). The Service port is chosen from the profile.
+  port: null
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  path: /
+  pathType: Prefix
+  tls:
+    # Name of the Secret the ingress controller serves for host.
+    secretName: ""
+
+# Hub extensions: services that run next to Hub as native sidecars (init containers with
+# restartPolicy: Always, Kubernetes 1.29 or later). Hub reads the extension folder only at start-up,
+# and the sidecars copy their manifest into it, so Kubernetes starts them first.
+#   c4          The C4 lens of the Diagram tab.
+#   eaLayers    The Layers lens (business, application, technology) of the Diagram tab.
+# Hub signs a short-lived identity assertion for each call. The sidecars check it against Hub's JWKS.
+extensions:
+  enabled: false
+  identity:
+    # Existing Secret holding the EC P-256 key pair Hub signs assertions with. Required.
+    #   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out hub-private.pem
+    #   openssl pkey -in hub-private.pem -pubout -out hub-public.pem
+    #   kubectl create secret generic calm-hub-identity --from-file=hub-private.pem --from-file=hub-public.pem
+    existingSecret: ""
+    privateKey: hub-private.pem
+    publicKey: hub-public.pem
+    # More public keys in the same Secret, kept in the JWKS while a key rotates.
+    extraPublicKeys: []
+  # Where the sidecars fetch Hub's JWKS (/api/calm/auth/jwks). Empty uses http://127.0.0.1:8080 for
+  # plain profiles and baseUrl for the secure profile, where Hub's certificate does not name 127.0.0.1.
+  hubUrl: ""
+  # No image is tagged with a version yet: upstream publishes only "main" and "sha-<commit>".
+  # The defaults are the main build of 2026-12-21, which is newer than Hub 0.11.0. Pin a pair
+  # that was built from the same commit when you can.
+  c4:
+    enabled: true
+    port: 8093
+    image:
+      repository: finos/calm-hub-c4
+      tag: sha-96ca47e
+      digest: "sha256:c5d667ee568b59d8d02a84928d5abedce7eb61da78746ce1ae5f139a091db5d5"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        memory: 256Mi
+    extraEnv: []
+  eaLayers:
+    enabled: true
+    port: 8094
+    image:
+      repository: finos/calm-hub-ea-layers
+      tag: sha-96ca47e
+      digest: "sha256:ab7784b700b7df248aa9b1b77ce84831c96ba4529aa59f0a925a69b0cebaf5d8"
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 96Mi
+      limits:
+        memory: 256Mi
+    extraEnv: []
+
+# Gateway API. Renders an HTTPRoute that attaches to a Gateway you own. The chart does not create the
+# Gateway or its listeners. Can be used instead of, or next to, the Ingress.
+gateway:
+  enabled: false
+  # Required. Same shape as HTTPRoute spec.parentRefs.
+  # parentRefs:
+  #   - name: shared-gateway
+  #     namespace: gateway-system
+  #     sectionName: https
+  parentRefs: []
+  # Defaults to [ingress.host] when empty.
+  hostnames: []
+  path: /
+  # Paths with a rule that has no backend. The Gateway API answers those with HTTP 500, so the
+  # request never reaches Hub. Set [] to disable.
+  blockedPaths:
+    - /mcp
+  annotations: {}
+  # Hub terminates TLS itself under the secure profile and rejects plain HTTP, so the Gateway must
+  # speak HTTPS to the backend. BackendTLSPolicy does that on Gateways that implement it.
+  backendTLS:
+    enabled: false
+    apiVersion: gateway.networking.k8s.io/v1
+    # Must match a name in the Hub certificate (tls.secretName).
+    hostname: ""
+    # ConfigMap names holding ca.crt, for a private CA.
+    caCertificateRefs: []
+    # Use "System" instead of caCertificateRefs for a publicly trusted certificate.
+    wellKnownCACertificates: ""
+    # Set when your Gateway implementation configures backend TLS by another resource.
+    managedExternally: false
+
+# Probes. Hub has no /q/health endpoint (no smallrye-health dependency). Upstream smoke tests poll
+# /q/swagger-ui, so the HTTP probes use it. Swagger UI is always included (quarkus.swagger-ui.always-include).
+probes:
+  path: /q/swagger-ui
+  startup:
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    failureThreshold: 36
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 768Mi
+
+podAnnotations: {}
+podLabels: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  # The upstream JVM image runs as user 185.
+  runAsUser: 185
+  runAsGroup: 185
+  fsGroup: 185
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+# Writable scratch space for /tmp (JVM, and GitHub-mode clones).
+tmpVolume:
+  sizeLimit: 512Mi
+
+networkPolicy:
+  enabled: false
+  # Pods allowed to reach Hub. Empty allows any pod in the namespace.
+  ingressFrom: []
+  # Egress is left open when empty. Set to restrict (MongoDB, IdP, DNS).
+  egress: []
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []

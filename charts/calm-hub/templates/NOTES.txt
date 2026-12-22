@@ -1,0 +1,36 @@
+CALM Hub {{ .Chart.AppVersion }} installed as {{ include "calm-hub.fullname" . }}.
+
+Auth profile: {{ .Values.auth.profile }}
+Public URL:   {{ .Values.baseUrl }}
+{{- if .Values.ingress.enabled }}
+Ingress host: {{ .Values.ingress.host }} (must match baseUrl)
+{{- end }}
+
+Check the rollout:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "calm-hub.fullname" . }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "calm-hub.fullname" . }} 8080:{{ default (include "calm-hub.containerPort" . | int) .Values.service.port }}
+  Open {{ if eq .Values.auth.profile "secure" }}https{{ else }}http{{ end }}://localhost:8080/q/swagger-ui
+
+Database: {{ .Values.mongodb.mode }}{{ if ne .Values.mongodb.mode "external" }} ({{ include "calm-hub.documentdb.host" . }}:{{ .Values.mongodb.documentdb.port }}){{ end }}
+{{- if eq .Values.mongodb.documentdb.tls.mode "insecure" }}
+{{- if ne .Values.mongodb.mode "external" }}
+WARNING: Hub does not verify the DocumentDB gateway certificate (tls.mode=insecure).
+{{- end }}
+{{- end }}
+{{- if .Values.gateway.enabled }}
+Gateway API: HTTPRoute {{ include "calm-hub.fullname" . }}. Blocked paths answer HTTP 500: {{ join ", " .Values.gateway.blockedPaths }}
+{{- end }}
+
+{{- if .Values.extensions.enabled }}
+Extensions: {{ if .Values.extensions.c4.enabled }}c4 {{ end }}{{ if .Values.extensions.eaLayers.enabled }}ea-layers {{ end }}(native sidecars, loopback only)
+  Check: kubectl -n {{ .Release.Namespace }} get pod -l app.kubernetes.io/instance={{ .Release.Name }} -o jsonpath='{.items[*].status.initContainerStatuses[*].ready}'
+{{- end }}
+
+Before first use:
+  - The database must hold the Hub meta-schemas. This chart does not seed it.
+    See calm-hub/mongo/init-mongo.js and charts/calm-hub/README.md.
+  - Take a MongoDB snapshot before every upgrade. Schema migrations have no rollback.
+{{- if eq .Values.auth.profile "no-auth" }}
+
+WARNING: no-auth gives open access. Do not expose this install.
+{{- end }}

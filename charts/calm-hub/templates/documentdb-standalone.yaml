@@ -1,0 +1,153 @@
+{{- if eq .Values.mongodb.mode "documentdb-standalone" }}
+{{- $d := .Values.mongodb.documentdb }}
+{{- $s := $d.standalone }}
+{{- $name := include "calm-hub.documentdb.standaloneName" . }}
+{{- $tag := $s.image.tag }}
+{{- $image := ternary (printf "%s:%s@%s" $s.image.repository $tag $s.image.digest) (printf "%s:%s" $s.image.repository $tag) (not (empty $s.image.digest)) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "calm-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: documentdb
+spec:
+  type: ClusterIP
+  ports:
+    - name: gateway
+      port: {{ $d.port }}
+      targetPort: gateway
+      protocol: TCP
+  selector:
+    {{- include "calm-hub.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: documentdb
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "calm-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: documentdb
+spec:
+  replicas: 1
+  serviceName: {{ $name }}
+  selector:
+    matchLabels:
+      {{- include "calm-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: documentdb
+  template:
+    metadata:
+      labels:
+        {{- include "calm-hub.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: documentdb
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      # Room for PostgreSQL's fast shutdown, so a stop skips crash recovery.
+      terminationGracePeriodSeconds: 30
+      {{- with $s.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: documentdb
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ $s.image.pullPolicy }}
+          {{- with $s.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: gateway
+              containerPort: {{ $d.port }}
+              protocol: TCP
+          env:
+            - name: USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.credentialsSecret }}
+                  key: username
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.credentialsSecret }}
+                  key: password
+          # The image ships a probe that reports healthy once initialisation finished, PostgreSQL
+          # accepts connections and the gateway answers a TLS handshake.
+          startupProbe:
+            exec:
+              command: ["/usr/local/bin/documentdb-healthcheck"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["/usr/local/bin/documentdb-healthcheck"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["/usr/local/bin/documentdb-healthcheck"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            {{- toYaml $s.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      {{- with $s.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $s.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $s.persistence.size }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "calm-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: documentdb
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "calm-hub.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: documentdb
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "calm-hub.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: hub
+      ports:
+        - port: {{ $d.port }}
+          protocol: TCP
+{{- end }}
+{{- end }}

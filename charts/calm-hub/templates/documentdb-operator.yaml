@@ -1,0 +1,36 @@
+{{- if eq .Values.mongodb.mode "documentdb-operator" }}
+{{- $d := .Values.mongodb.documentdb }}
+{{- $o := $d.operator }}
+{{- $storage := dict "pvcSize" $o.storage.pvcSize "persistentVolumeReclaimPolicy" $o.storage.persistentVolumeReclaimPolicy }}
+{{- if $o.storage.storageClass }}
+{{- $_ := set $storage "storageClass" $o.storage.storageClass }}
+{{- end }}
+{{- $spec := dict
+  "nodeCount" 1
+  "instancesPerNode" (int $o.instancesPerNode)
+  "resource" (dict "storage" $storage)
+  "documentDbCredentialSecret" $d.credentialsSecret
+  "exposeViaService" (dict "serviceType" "ClusterIP")
+  "tls" (dict "gateway" $o.tlsGateway) }}
+{{- if $o.documentDBVersion }}
+{{- $_ := set $spec "documentDBVersion" $o.documentDBVersion }}
+{{- end }}
+{{- if $o.environment }}
+{{- $_ := set $spec "environment" $o.environment }}
+{{- end }}
+{{- $spec = mergeOverwrite $spec (deepCopy $o.extraSpec) }}
+# Requires the DocumentDB Kubernetes Operator and its CRDs (documentdb.io/v1) in the cluster.
+apiVersion: documentdb.io/v1
+kind: DocumentDB
+metadata:
+  name: {{ include "calm-hub.documentdb.operatorName" . }}
+  labels:
+    {{- include "calm-hub.labels" . | nindent 4 }}
+    app.kubernetes.io/component: documentdb
+  {{- if $o.keepOnUninstall }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
